@@ -44,8 +44,9 @@ the conventions of Spatie's laravel-rust packages (`spatie-laravel-query-builder
 ## Tests and docs
 
 13. A bug fix comes with a regression test. Integration tests run a real laravel-rust application on
-    in-memory SQLite (`tests/common`) against a fixed tree. PostgreSQL and MySQL run the same suite in
-    `tests/servers.rs`, ignored unless a server URL is given.
+    in-memory SQLite (`tests/common`) against a fixed tree. The same tests run on PostgreSQL or MySQL
+    when `POSTGRES_URL` or `MYSQL_URL` is set (`common::app`); only `tests/sql.rs`, which checks
+    SQLite's SQL text, is SQLite-only.
 14. A change to the public API or to the SQL updates the README example and the comparison table
     with the PHP package, including the list of what is not ported.
 15. `Cargo.lock` stays committed, including for this library, so CI and advisory checks are reproducible.

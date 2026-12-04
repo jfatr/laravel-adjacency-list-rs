@@ -65,8 +65,10 @@ pub trait RecursiveScopes<M: HasRecursiveRelationships>: Sized {
     #[must_use]
     fn breadth_first(self) -> Self;
 
-    /// Order a recursive query by path, so that each node comes right before its subtree.
-    /// Integer keys sort as numbers (see [`HasRecursiveRelationships::integer_local_key`]).
+    /// Order a recursive query by path. Integer keys sort as numbers (see
+    /// [`HasRecursiveRelationships::integer_local_key`]), so each node comes right before its
+    /// subtree. Text keys sort as text, as in PHP: a sibling whose key sorts between a node and
+    /// its children (`a-b` between `a` and `a.x`) can come between them.
     #[must_use]
     fn depth_first(self) -> Self;
 

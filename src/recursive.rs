@@ -21,7 +21,8 @@ const PARENT: &str = "laravel_parent";
 pub(crate) const ORDER: &str = "laravel_order";
 /// The name of the recursive expression inside the derived table.
 const RECURSIVE: &str = "laravel_recursive";
-/// Digits of a padded integer key: `u64::MAX` has 20.
+/// Digits of a padded integer key's magnitude: `u64::MAX` has 20.
+/// [`Grammar::padded_integer`] adds a sign digit.
 const PAD: u8 = 20;
 
 thread_local! {
@@ -32,8 +33,13 @@ thread_local! {
 /// `Model::withMaxDepth($maxDepth, $query)` does.
 ///
 /// A positive `max_depth` limits descendants (`depth < max_depth` for each level the recursion
-/// adds), a negative one limits ancestors (`depth > max_depth`). Building a query is synchronous,
-/// so the limit applies to the queries built inside `build`, not to ones built later.
+/// adds), and zero or a negative one limits ancestors (`depth > max_depth`), with PHP's operator:
+/// `with_max_depth(0, || node.ancestors())` returns the parent only. The limit applies to the
+/// queries built inside `build`, not to ones built later; [`tree_of`] reads it when it is called,
+/// so `with_max_depth(1, || Category::tree_of(query, None))` is limited although it is awaited
+/// after `build` returned.
+///
+/// [`tree_of`]: HasRecursiveRelationships::tree_of
 ///
 /// ```no_run
 /// # use laravel::model::model;
@@ -101,6 +107,12 @@ enum Direction {
 /// [`depth_column`](Self::depth_column) and [`path_column`](Self::path_column) you may filter
 /// and order by. They fail only when the model's connection isn't configured or a key value has
 /// no literal form (see [`Error::UnsupportedKey`]).
+///
+/// Every relationship queries the model's configured connection (`#[model(connection = ..)]`,
+/// else the default), also for a model read from another connection with `.connection(..)`,
+/// unlike the framework's own writes of that model and unlike PHP, whose relations follow the
+/// parent's connection: laravel-rust 0.2 has no public way to read a model's or a builder's
+/// connection.
 pub trait HasRecursiveRelationships: Model {
     /// A new query of the model, `Self::query()`. `#[model]` generates `query` as an inherent
     /// function, which generic code can't call.
@@ -297,6 +309,10 @@ pub trait HasRecursiveRelationships: Model {
     /// The expression is plain SQL (see [`cte`](crate::cte)), so `constraint` runs first to read
     /// the matching nodes' local keys, which the expression then lists as literals.
     ///
+    /// `constraint` runs on its own connection, but the returned builder reads the model's
+    /// configured connection (see the [trait documentation](Self)): with a connection per tenant,
+    /// give the model that connection.
+    ///
     /// # Errors
     ///
     /// Fails when `constraint` fails, and as the [trait documentation](Self) says.
@@ -304,13 +320,21 @@ pub trait HasRecursiveRelationships: Model {
         constraint: Builder<Self>,
         max_depth: Option<i64>,
     ) -> impl Future<Output = laravel::Result<Builder<Self>>> + Send {
+        // Read `with_max_depth`'s limit now: the future runs after its closure returned.
+        let ambient_max_depth = MAX_DEPTH.with(Cell::get);
         async move {
             let nodes = constraint.get().await?;
             let mut keys = Vec::with_capacity(nodes.len());
             for node in &nodes {
                 keys.push(node.local_key_value()?.into_owned());
             }
-            recursive::<Self>(Direction::Down, &Anchor::LocalIn(keys), 0, max_depth)
+            build_recursive::<Self>(
+                Direction::Down,
+                &Anchor::LocalIn(keys),
+                0,
+                max_depth,
+                ambient_max_depth,
+            )
         }
     }
 
@@ -455,12 +479,32 @@ impl Anchor {
 }
 
 /// `M`'s query joined with the recursive expression that walks `direction` from `anchor`,
-/// starting at `initial_depth`. `max_depth` and [`with_max_depth`] stop the recursion.
+/// starting at `initial_depth`. `max_depth` and the current [`with_max_depth`] stop the recursion.
 fn recursive<M: HasRecursiveRelationships>(
     direction: Direction,
     anchor: &Anchor,
     initial_depth: i64,
     max_depth: Option<i64>,
+) -> laravel::Result<Builder<M>> {
+    build_recursive::<M>(
+        direction,
+        anchor,
+        initial_depth,
+        max_depth,
+        MAX_DEPTH.with(Cell::get),
+    )
+}
+
+/// [`recursive`] with the [`with_max_depth`] limit read by the caller: `max_depth` is the
+/// relationship's own limit (`depth < max`, `> max` when negative, as PHP's `treeOf`), and
+/// `ambient_max_depth` is `with_max_depth`'s (`depth < max` when positive, `> max` otherwise, as
+/// PHP's `withMaxDepth`).
+fn build_recursive<M: HasRecursiveRelationships>(
+    direction: Direction,
+    anchor: &Anchor,
+    initial_depth: i64,
+    max_depth: Option<i64>,
+    ambient_max_depth: Option<i64>,
 ) -> laravel::Result<Builder<M>> {
     let grammar = Grammar::for_connection(M::META.connection)?;
     let g = &grammar;
@@ -476,11 +520,13 @@ fn recursive<M: HasRecursiveRelationships>(
 
     let segment = g.cast_text(&local);
     let order_segment = if M::integer_local_key() {
-        g.cast_text(&g.padded_integer(&local, PAD))
+        g.cast_text(&g.padded_integer(&local, PAD)?)
     } else {
         segment.clone()
     };
 
+    let integer = |value: i64| g.literal(&Value::BigInteger(Some(value)));
+    let initial_depth = integer(initial_depth)?;
     let anchor_query = format!(
         "select {key}, {local}, {parent}, {initial_depth}, {segment}, {order_segment} from {} where {}",
         g.quote(table),
@@ -511,9 +557,13 @@ fn recursive<M: HasRecursiveRelationships>(
             )],
         ),
     };
-    for limit in [max_depth, MAX_DEPTH.with(Cell::get)].into_iter().flatten() {
+    if let Some(limit) = max_depth {
         let operator = if limit < 0 { ">" } else { "<" };
-        constraints.push(format!("{depth} {operator} {limit}"));
+        constraints.push(format!("{depth} {operator} {}", integer(limit)?));
+    }
+    if let Some(limit) = ambient_max_depth {
+        let operator = if limit > 0 { "<" } else { ">" };
+        constraints.push(format!("{depth} {operator} {}", integer(limit)?));
     }
     let filter = if constraints.is_empty() {
         String::new()

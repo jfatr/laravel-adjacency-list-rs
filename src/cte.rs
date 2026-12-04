@@ -123,15 +123,29 @@ impl Grammar {
         }
     }
 
-    /// The integer `expr` as text, left-padded with zeros to `width` digits, so that text order
-    /// is number order.
-    #[must_use]
-    pub fn padded_integer(&self, expr: &str, width: u8) -> String {
-        match self.driver() {
+    /// The integer `expr` as digits whose text order is number order, over the whole `i64` and
+    /// `u64` range: a sign digit (`0` for a negative, `1` otherwise), then the value left-padded
+    /// with zeros to `width` digits. A negative is written as its distance from `i64::MIN`
+    /// (`9223372036854775807 + (expr + 1)`), so that `-10` comes before `-2`. The text holds
+    /// digits only, so a collation that ignores punctuation keeps the order.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the connection can't escape the sign digits, which it always can.
+    pub fn padded_integer(&self, expr: &str, width: u8) -> laravel::Result<String> {
+        let pad = |expr: &str| match self.driver() {
             Driver::Sqlite => format!("printf('%0{width}d', {expr})"),
             Driver::Postgres => format!("lpad(cast({expr} as text), {width}, '0')"),
             Driver::MySql | Driver::MariaDb => format!("lpad({expr}, {width}, '0')"),
-        }
+        };
+        let negative = self.concat(&[
+            self.string("0")?,
+            pad(&format!("9223372036854775807 + ({expr} + 1)")),
+        ]);
+        let positive = self.concat(&[self.string("1")?, pad(expr)]);
+        Ok(format!(
+            "(case when {expr} < 0 then {negative} else {positive} end)"
+        ))
     }
 }
 

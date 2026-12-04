@@ -108,6 +108,10 @@ async fn example(category: Category) -> laravel::Result<()> {
 
 ### Relationships
 
+Every relationship queries the model's configured connection (`#[model(connection = ..)]`, else
+the default), also for a model read with `.connection(..)` and for a `tree_of` query on another
+connection.
+
 | Method | Rows | Depth |
 | --- | --- | --- |
 | `ancestors()` | parent, grandparent, ... up to the root | -1, -2, ... |
@@ -140,7 +144,7 @@ node 8 gives `5`, `5.2`, `5.2.1`.
 | `is_leaf()`, `doesnt_have_children()` | no row has this node as its parent |
 | `has_children()` | some row has this node as its parent |
 | `breadth_first()` | order a recursive query by depth (ancestors' negative depths first) |
-| `depth_first()` | order a recursive query by path, each node right before its subtree |
+| `depth_first()` | order a recursive query by path: with integer keys, each node right before its subtree |
 | `get_nodes().await` | run a recursive query and return `Node { model, depth, path }` |
 
 `Category::depth_column()` and `Category::path_column()` are the recursive query's depth and path,
@@ -155,7 +159,9 @@ derived table that holds the recursive expression (SQLite shown):
 select `categories`.* from `categories` inner join (
   with recursive "laravel_recursive" ("laravel_key", "laravel_local", "laravel_parent", "depth", "path", "laravel_order") as (
     select "categories"."id", "categories"."id", "categories"."parent_id", 1,
-           cast("categories"."id" as text), cast(printf('%020d', "categories"."id") as text)
+           cast("categories"."id" as text), cast((case when "categories"."id" < 0
+             then ('0' || printf('%020d', 9223372036854775807 + ("categories"."id" + 1)))
+             else ('1' || printf('%020d', "categories"."id")) end) as text)
       from "categories" where "categories"."parent_id" = 1
     union all
     select "categories"."id", "categories"."id", "categories"."parent_id", "laravel_recursive"."depth" + 1,
@@ -171,10 +177,14 @@ select `categories`.* from `categories` inner join (
   and `path` stay available to `filter` and `order_by`.
 - The path is text on every driver (`cast(.. as text)` and `||` on SQLite and PostgreSQL,
   `cast(.. as char(65535))` and `concat()` on MySQL). `depth_first` orders by a second path whose
-  integer keys are zero-padded to 20 digits, so `1.2` comes before `1.10` on every driver. Text keys
-  order as text.
-- A maximum depth stops the recursive part: `where depth < max` (`> max` for a negative one), as PHP
-  adds it.
+  integer keys are digits only: a sign digit, then the value zero-padded to 20 digits (a negative as
+  its distance from `i64::MIN`), so `1.2` comes before `1.10` and `-10` before `-2` on every driver
+  and collation. Text keys order as text, as in PHP, so a sibling whose key sorts between a node and
+  its children (`a-b` between `a` and `a.x`) can come between them.
+- A maximum depth stops the recursive part. A relationship's own limit (`tree(Some(max))`) adds
+  `where depth < max` (`> max` for a negative one), as PHP's `treeOf`; `with_max_depth` uses PHP's
+  `withMaxDepth` operator, `< max` for a positive limit and `> max` for zero or a negative one. The
+  limits are escaped literals like the keys.
 
 ### The CTE module, and what laravel-rust 0.2 is missing
 
@@ -186,9 +196,9 @@ are `#[doc(hidden)]`. So [`laravel_adjacency_list::cte`](src/cte.rs) writes the 
 text, with:
 
 - identifiers quoted for the driver by the crate (the framework's `push_quoted` is private);
-- values (the anchor's key, the path separator) written as literals escaped by the public
-  `AnyConnection::escape`, which writes MySQL text as a UTF-8 hex literal and PostgreSQL text as
-  `E'...'`, independent of the server's escaping settings. Integers, text, UUIDs and ULIDs have a
+- values (the anchor's key, the path separator, the depths and their limits) written as literals
+  escaped by the public `AnyConnection::escape`, which writes MySQL text as a UTF-8 hex literal and
+  PostgreSQL text as `E'...'`, independent of the server's escaping settings. Integers, text, UUIDs and ULIDs have a
   literal form; any other key type fails with `Error::UnsupportedKey`.
 
 Missing framework APIs, any one of which would let this crate bind its values instead:
@@ -201,10 +211,12 @@ Missing framework APIs, any one of which would let this crate bind its values in
 The `cte` module (`Grammar`, `Expression`, `With`) only uses the public `laravel::db` facade and
 knows nothing about trees, so it can become its own crate, a port of `staudenmeir/laravel-cte`.
 
-Two smaller gaps shape the API: generic code can't start a query of any `M: Model` (`#[model]`
+Three smaller gaps shape the API: generic code can't start a query of any `M: Model` (`#[model]`
 generates `query()` as an inherent function; the generic `__query` is hidden), hence `new_query`;
-and there is no public way to add relation kinds (`with(Category::descendants)`), hence methods that
-return builders instead of eager-loadable relations.
+there is no public way to add relation kinds (`with(Category::descendants)`), hence methods that
+return builders instead of eager-loadable relations; and there is no public getter for a model
+instance's connection (`__connection` is hidden) or a builder's (`Builder::connection_name` is
+`pub(crate)`), hence relationships that query the model's configured connection.
 
 ## Compared with laravel-adjacency-list (PHP)
 
@@ -218,11 +230,12 @@ return builders instead of eager-loadable relations.
 | `isRoot`, `hasParent`, `isLeaf`, `doesntHaveChildren`, `hasChildren`, `breadthFirst`, `depthFirst` | same names in snake case on `Builder<M>` (`RecursiveScopes`) | |
 | `whereDepth($op, $value)` | `.filter(M::depth_column().le(value))` | Any comparison of the depth column. |
 | `depth`, `path` attributes on the models | `get_nodes()` → `Node { model, depth, path }` | Models hold their own columns only. `get_nodes` reads no eager loads. |
-| `withMaxDepth($max, fn () => ..)` | `with_max_depth(max, \|\| ..)` | Applies to the queries built inside the closure. |
+| `withMaxDepth($max, fn () => ..)` | `with_max_depth(max, \|\| ..)` | Applies to the queries built inside the closure, `tree_of(..)` included although it is awaited later. Zero limits ancestors to the parent, as in PHP. |
 | `Collection::toTree()` | `to_tree(models)` → `Vec<TreeNode<M>>` | `TreeNode` serializes with `children`. |
-| `depthFirst` on integer keys | orders numerically on every driver (padded path) | PHP: numeric on PostgreSQL and MySQL, text order on SQLite. |
+| `depthFirst` on integer keys | orders numerically on every driver, negative keys included (sign digit and padded path) | PHP: numeric on PostgreSQL and MySQL, text order on SQLite. Text keys order as text in both. |
 | Path on PostgreSQL | text joined by the separator | PHP builds an array and joins it after the query. |
 | Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-02-is-missing). |
+| Relations on the parent's connection | the model's configured connection | A model read with `.connection(..)` or a `tree_of` query on another connection still queries the configured one. |
 | SQLite, PostgreSQL, MySQL 8, MariaDB, SQL Server, SingleStore | SQLite, PostgreSQL (tested on 18) and MySQL 8 (tested on 8.4); MariaDB shares MySQL's SQL, untested | laravel-rust has no SQL Server or SingleStore driver. |
 
 ### Not ported
@@ -248,14 +261,17 @@ return builders instead of eager-loadable relations.
 ## Development
 
 `scripts/check` runs every check a change must pass: formatting, clippy with `-D warnings`, the
-integration tests (in-memory SQLite), doctests, docs and `cargo publish --dry-run`. The same suite
-runs on PostgreSQL and MySQL with a server:
+integration tests (in-memory SQLite), doctests, docs and `cargo publish --dry-run`. The same tests
+run on PostgreSQL or MySQL when a server URL is set, with the driver's feature and one thread
+(every test refreshes the one server database):
 
 ```sh
 POSTGRES_URL=postgres://postgres:postgres@localhost/adjacency \
-    cargo test --features database-postgres --test servers -- --ignored
+    cargo test --features database-postgres -- --test-threads=1
 MYSQL_URL=mysql://root:root@localhost/adjacency \
-    cargo test --features database-mysql --test servers -- --ignored
+    cargo test --features database-mysql -- --test-threads=1
 ```
+
+`tests/sql.rs` checks SQLite's SQL text and always runs on SQLite.
 
 See [`AGENTS.md`](AGENTS.md) for the conventions.

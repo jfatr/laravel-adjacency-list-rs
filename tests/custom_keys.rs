@@ -12,7 +12,7 @@ fn slugs(folders: &[Folder]) -> Vec<&str> {
     folders.iter().map(|folder| folder.slug.as_str()).collect()
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn recursion_follows_the_custom_keys() -> laravel::Result<()> {
     let deep = folder("deep").await;
     let ancestors = deep.ancestors()?.order_by(Folder::id).get().await?;
@@ -39,7 +39,7 @@ async fn recursion_follows_the_custom_keys() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn quoted_keys_are_escaped() -> laravel::Result<()> {
     // The anchor is the literal 'o''brien': a quote in a key can't break out of the SQL.
     let middle = folder("o'brien").await;
@@ -50,7 +50,7 @@ async fn quoted_keys_are_escaped() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn custom_names_qualify_depth_and_path() -> laravel::Result<()> {
     let root = folder("root").await;
     let second = root

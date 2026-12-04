@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use laravel::Application;
-use laravel::db::{self, Builder};
+use laravel::db::{self, Builder, values};
 use laravel::model::{create, model};
 use laravel_adjacency_list::HasRecursiveRelationships;
 
@@ -43,13 +43,25 @@ impl HasRecursiveRelationships for Folder {
 
 db::migrations!(pub fn migrations = "tests/migrations");
 
+/// The application the behaviour tests run on: PostgreSQL when `POSTGRES_URL` is set, else MySQL
+/// when `MYSQL_URL` is set, else in-memory SQLite. A server run needs the driver's feature and
+/// `--test-threads=1`, because every test refreshes the one server database.
+pub fn app() -> Application {
+    if let Ok(url) = std::env::var("POSTGRES_URL") {
+        on("pgsql", &url)
+    } else if let Ok(url) = std::env::var("MYSQL_URL") {
+        on("mysql", &url)
+    } else {
+        sqlite()
+    }
+}
+
 /// An application on an in-memory SQLite database with the seeded trees.
 pub fn sqlite() -> Application {
     on("sqlite", "sqlite::memory:")
 }
 
-/// An application on the database at `url`, seeded with the trees, for the tests that need a
-/// server (see `tests/servers.rs`).
+/// An application on the database at `url`, seeded with the trees.
 pub fn on(connection: &str, url: &str) -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -71,6 +83,7 @@ pub fn on(connection: &str, url: &str) -> Application {
 /// ```
 ///
 /// Ten and eleven sort before two as text, so depth-first order checks that keys sort as numbers.
+/// The seed inserts these ids explicitly, so the tree is the same in every test on every driver.
 pub const CATEGORIES: [(i64, Option<i64>); 11] = [
     (1, None),
     (2, Some(1)),
@@ -95,13 +108,13 @@ pub const FOLDERS: [(&str, Option<&str>); 4] = [
 ];
 
 async fn seed() -> laravel::Result<()> {
-    for (id, parent_id) in CATEGORIES {
-        create!(Category {
-            name: format!("Category {id}"),
-            parent_id,
-        })
+    // Explicit ids: on PostgreSQL and MySQL the database outlives each test, and its
+    // auto-increment keeps counting, so generated ids would drift from the parent ids.
+    db::table("categories")
+        .insert(CATEGORIES.map(|(id, parent_id)| {
+            values! { id: id, name: format!("Category {id}"), parent_id: parent_id }
+        }))
         .await?;
-    }
     for (slug, parent_slug) in FOLDERS {
         create!(Folder {
             slug: slug.to_owned(),

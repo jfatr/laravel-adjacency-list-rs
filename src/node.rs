@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use laravel::db::{AnyRow, FromRow};
+use laravel::db::{AnyRow, FromRow, Value};
 use serde::Serialize;
 
-use crate::recursive::HasRecursiveRelationships;
+use crate::recursive::{HasRecursiveRelationships, is_null};
 
 /// The alias of the depth column that [`get_nodes`](crate::RecursiveScopes::get_nodes) reads.
 pub(crate) const DEPTH: &str = "laravel_node_depth";
@@ -55,23 +55,22 @@ pub struct TreeNode<M> {
 /// Fails with [`Error::UnknownColumn`](crate::Error::UnknownColumn) when a key isn't a column of
 /// the model.
 pub fn to_tree<M: HasRecursiveRelationships>(models: Vec<M>) -> laravel::Result<Vec<TreeNode<M>>> {
-    // Keys compare by their debug form, which names the value's type and holds its value.
     let mut locals = Vec::with_capacity(models.len());
     let mut parents = Vec::with_capacity(models.len());
     for model in &models {
-        locals.push(format!("{:?}", model.local_key_value()?));
-        parents.push(format!("{:?}", model.parent_key_value()?));
+        locals.push(key(&model.local_key_value()?));
+        parents.push(key(&model.parent_key_value()?));
     }
     let index: HashMap<&str, usize> = locals
         .iter()
         .enumerate()
-        .map(|(position, key)| (key.as_str(), position))
+        .filter_map(|(position, key)| Some((key.as_deref()?, position)))
         .collect();
 
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); models.len()];
     let mut roots = Vec::new();
     for (position, parent) in parents.iter().enumerate() {
-        match index.get(parent.as_str()) {
+        match parent.as_deref().and_then(|parent| index.get(parent)) {
             Some(&owner) if owner != position => children[owner].push(position),
             _ => roots.push(position),
         }
@@ -82,6 +81,25 @@ pub fn to_tree<M: HasRecursiveRelationships>(models: Vec<M>) -> laravel::Result<
         .into_iter()
         .map(|root| nest(root, &children, &mut slots))
         .collect())
+}
+
+/// A key as `to_tree` compares it, `None` for NULL: integers by value whatever their width (an
+/// `i32` key matches an `i64` parent key, as in SQL), text, UUIDs and ULIDs by their text, and
+/// any other value by its debug form.
+fn key(value: &Value<'_>) -> Option<String> {
+    if is_null(value) {
+        return None;
+    }
+    Some(match value {
+        Value::SmallInteger(Some(value)) => format!("int:{value}"),
+        Value::Integer(Some(value)) => format!("int:{value}"),
+        Value::BigInteger(Some(value)) => format!("int:{value}"),
+        Value::UnsignedInteger(Some(value)) => format!("int:{value}"),
+        Value::Text(Some(value)) => format!("text:{value}"),
+        Value::Uuid(Some(value)) => format!("text:{value}"),
+        Value::Ulid(Some(value)) => format!("text:{value}"),
+        other => format!("{other:?}"),
+    })
 }
 
 fn nest<M>(position: usize, children: &[Vec<usize>], slots: &mut [Option<M>]) -> TreeNode<M> {

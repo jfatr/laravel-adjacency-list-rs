@@ -1,14 +1,16 @@
-//! Trees, scopes, depth limits and nesting on in-memory SQLite, after the PHP package's
-//! `TreeTest`, `HasRecursiveRelationshipScopesTest` and `CollectionTest`.
+//! Trees, scopes, depth limits and nesting on in-memory SQLite or the server of `common::app`,
+//! after the PHP package's `TreeTest`, `HasRecursiveRelationshipScopesTest` and `CollectionTest`.
 
 #![allow(missing_docs)]
 
 mod common;
 
 use common::*;
+use laravel::db::{self, Builder, values};
+use laravel::model::{create, model};
 use laravel_adjacency_list::{HasRecursiveRelationships, RecursiveScopes, to_tree, with_max_depth};
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn tree_starts_at_every_root() -> laravel::Result<()> {
     assert_eq!(
         ids(Category::tree(None)).await,
@@ -41,14 +43,14 @@ async fn tree_starts_at_every_root() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn tree_stops_at_the_max_depth() -> laravel::Result<()> {
     assert_eq!(ids(Category::tree(Some(0))).await, [1, 6]);
     assert_eq!(ids(Category::tree(Some(1))).await, [1, 2, 3, 4, 6, 9, 10]);
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn breadth_first_orders_by_depth() -> laravel::Result<()> {
     let nodes = Category::tree(None)?
         .breadth_first()
@@ -62,7 +64,7 @@ async fn breadth_first_orders_by_depth() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn tree_of_starts_at_the_constrained_nodes() -> laravel::Result<()> {
     let constraint = Category::query().filter(Category::id.is_in([2, 6]));
     let tree = Category::tree_of(constraint, None).await?;
@@ -79,7 +81,7 @@ async fn tree_of_starts_at_the_constrained_nodes() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn with_max_depth_limits_the_recursion() -> laravel::Result<()> {
     let root = category(1).await;
     assert_eq!(
@@ -93,13 +95,20 @@ async fn with_max_depth_limits_the_recursion() -> laravel::Result<()> {
 
     let leaf = category(8).await;
     assert_eq!(ids(with_max_depth(-2, || leaf.ancestors())).await, [2, 5]);
+    // PHP's operator: a zero limit stops ancestors at the parent.
+    assert_eq!(ids(with_max_depth(0, || leaf.ancestors())).await, [5]);
+
+    // `tree_of` reads the limit when it is called, although it is awaited after the closure.
+    let constraint = Category::query().filter(Category::id.eq(1));
+    let limited = with_max_depth(1, || Category::tree_of(constraint, None)).await?;
+    assert_eq!(ids(Ok(limited)).await, [1, 2, 3, 4, 10]);
 
     // The limit only applies inside the closure.
     assert_eq!(root.descendants()?.count().await?, 8);
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn scopes_select_roots_leaves_and_parents() -> laravel::Result<()> {
     let query = || Category::query().order_by(Category::id);
     assert_eq!(ordered_ids(query().is_root()).await, [1, 6]);
@@ -124,7 +133,7 @@ async fn scopes_select_roots_leaves_and_parents() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn to_tree_nests_the_models() -> laravel::Result<()> {
     let models = Category::tree(None)?.depth_first().get().await?;
     let tree = to_tree(models)?;
@@ -147,7 +156,7 @@ async fn to_tree_nests_the_models() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn nodes_serialize_with_depth_and_path() -> laravel::Result<()> {
     let nodes = category(10)
         .await
@@ -166,7 +175,7 @@ async fn nodes_serialize_with_depth_and_path() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn eager_loads_and_relations_keep_working() -> laravel::Result<()> {
     // The recursive join keeps the model's own columns only.
     let models = category(1)
@@ -177,5 +186,69 @@ async fn eager_loads_and_relations_keep_working() -> laravel::Result<()> {
         .await?;
     assert_eq!(models[0].name, "Category 2");
     assert_eq!(models[0].parent_id, Some(1));
+    Ok(())
+}
+
+/// A tree on a signed key, which `categories` can't hold on MySQL.
+#[model]
+pub struct SignedNode {
+    pub id: i64,
+    pub parent_id: Option<i64>,
+}
+
+impl HasRecursiveRelationships for SignedNode {
+    fn new_query() -> Builder<Self> {
+        SignedNode::query()
+    }
+}
+
+#[laravel::test(app = app)]
+async fn negative_integer_keys_sort_as_numbers() -> laravel::Result<()> {
+    db::table("signed_nodes")
+        .insert([
+            values! { id: 1, parent_id: None::<i64> },
+            values! { id: -2, parent_id: 1 },
+            values! { id: -10, parent_id: 1 },
+            values! { id: 3, parent_id: 1 },
+        ])
+        .await?;
+    let root = SignedNode::query().find(1).await?.unwrap();
+    let nodes = root
+        .descendants_and_self()?
+        .depth_first()
+        .get_nodes()
+        .await?;
+    let found: Vec<_> = nodes
+        .iter()
+        .map(|node| (node.model.id, node.path.as_str()))
+        .collect();
+    assert_eq!(found, [(1, "1"), (-10, "1.-10"), (-2, "1.-2"), (3, "1.3")]);
+    Ok(())
+}
+
+/// A tree whose key is an `i32` and whose parent key is an `i64`.
+#[model]
+pub struct Narrow {
+    pub id: i32,
+    pub parent_id: Option<i64>,
+}
+
+impl HasRecursiveRelationships for Narrow {
+    fn new_query() -> Builder<Self> {
+        Narrow::query()
+    }
+}
+
+#[laravel::test(app = app)]
+async fn to_tree_matches_keys_of_different_integer_widths() -> laravel::Result<()> {
+    let parent = create!(Narrow { parent_id: None }).await?;
+    create!(Narrow {
+        parent_id: Some(i64::from(parent.id)),
+    })
+    .await?;
+    let tree = to_tree(Narrow::query().order_by(Narrow::id).get().await?)?;
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].model.id, parent.id);
+    assert_eq!(tree[0].children.len(), 1);
     Ok(())
 }

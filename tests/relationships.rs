@@ -1,6 +1,6 @@
-//! The relationships of `HasRecursiveRelationships` on in-memory SQLite, after the PHP package's
-//! `HasRecursiveRelationshipsTest` (ancestors, bloodline, children, descendants, parent, root
-//! ancestor and siblings).
+//! The relationships of `HasRecursiveRelationships` on in-memory SQLite or the server of
+//! `common::app`, after the PHP package's `HasRecursiveRelationshipsTest` (ancestors, bloodline,
+//! children, descendants, parent, root ancestor and siblings).
 
 #![allow(missing_docs)]
 
@@ -9,7 +9,7 @@ mod common;
 use common::*;
 use laravel_adjacency_list::{HasRecursiveRelationships, RecursiveScopes};
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn ancestors_walk_up_to_the_root() -> laravel::Result<()> {
     let leaf = category(8).await;
     assert_eq!(ids(leaf.ancestors()).await, [1, 2, 5]);
@@ -29,7 +29,7 @@ async fn ancestors_walk_up_to_the_root() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn a_root_has_no_ancestors() -> laravel::Result<()> {
     let root = category(1).await;
     assert_eq!(ids(root.ancestors()).await, [] as [i64; 0]);
@@ -37,7 +37,7 @@ async fn a_root_has_no_ancestors() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn descendants_walk_down_every_level() -> laravel::Result<()> {
     let root = category(1).await;
     assert_eq!(ids(root.descendants()).await, [2, 3, 4, 5, 7, 8, 10, 11]);
@@ -60,13 +60,13 @@ async fn descendants_walk_down_every_level() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn a_leaf_has_no_descendants() -> laravel::Result<()> {
     assert_eq!(ids(category(8).await.descendants()).await, [] as [i64; 0]);
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn the_bloodline_holds_ancestors_self_and_descendants() -> laravel::Result<()> {
     let node = category(2).await;
     assert_eq!(ids(node.bloodline()).await, [1, 2, 5, 8]);
@@ -81,7 +81,7 @@ async fn the_bloodline_holds_ancestors_self_and_descendants() -> laravel::Result
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn children_and_parent_are_one_level() -> laravel::Result<()> {
     let root = category(1).await;
     assert_eq!(ids(root.children()).await, [2, 3, 4, 10]);
@@ -95,7 +95,7 @@ async fn children_and_parent_are_one_level() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn the_root_ancestor_is_the_top_of_the_branch() -> laravel::Result<()> {
     let leaf = category(8).await;
     assert_eq!(ids(leaf.root_ancestor()).await, [1]);
@@ -110,7 +110,7 @@ async fn the_root_ancestor_is_the_top_of_the_branch() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn siblings_share_the_parent() -> laravel::Result<()> {
     let node = category(3).await;
     assert_eq!(ids(node.siblings()).await, [2, 4, 10]);
@@ -123,7 +123,7 @@ async fn siblings_share_the_parent() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn relationships_are_query_builders() -> laravel::Result<()> {
     let root = category(1).await;
     assert_eq!(root.descendants()?.count().await?, 8);
@@ -162,7 +162,7 @@ async fn relationships_are_query_builders() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn paths_filter_like_columns() -> laravel::Result<()> {
     let root = category(1).await;
     let under_two = root
