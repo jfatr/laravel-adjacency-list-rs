@@ -223,7 +223,7 @@ return builders instead of eager-loadable relations.
 | `depthFirst` on integer keys | orders numerically on every driver (padded path) | PHP: numeric on PostgreSQL and MySQL, text order on SQLite. |
 | Path on PostgreSQL | text joined by the separator | PHP builds an array and joins it after the query. |
 | Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-02-is-missing). |
-| SQLite, PostgreSQL, MySQL 8, MariaDB, SQL Server, SingleStore | SQLite, PostgreSQL, MySQL 8 (MariaDB shares MySQL's SQL, untested) | laravel-rust has no SQL Server or SingleStore driver. |
+| SQLite, PostgreSQL, MySQL 8, MariaDB, SQL Server, SingleStore | SQLite and PostgreSQL (tested on 18); MySQL 8 and MariaDB written but not yet run against a server | laravel-rust has no SQL Server or SingleStore driver. |
 
 ### Not ported
 
