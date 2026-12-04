@@ -1,0 +1,42 @@
+[package]
+name = "laravel-adjacency-list"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "Recursive tree relationships (ancestors, descendants, bloodline, trees) for laravel-rust models with WITH RECURSIVE, ported from staudenmeir/laravel-adjacency-list"
+repository = "https://github.com/jfatr/laravel-adjacency-list-rs"
+readme = "README.md"
+keywords = ["laravel", "tree", "hierarchy", "recursive", "cte"]
+categories = ["database", "web-programming"]
+
+[lib]
+name = "laravel_adjacency_list"
+
+[features]
+default = ["database-sqlite"]
+# laravel-rust refuses its `database` layer without a driver. An application already enables one
+# on its own `laravel` dependency; these features only matter for building this crate on its own.
+database-sqlite = ["laravel/database-sqlite"]
+database-postgres = ["laravel/database-postgres"]
+database-mysql = ["laravel/database-mysql"]
+
+[dependencies]
+# Caret requirement on purpose: an exact `=0.2.x` pin can't be combined with applications on
+# another 0.2 patch release.
+laravel = { package = "laravel-rust", version = "0.2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"

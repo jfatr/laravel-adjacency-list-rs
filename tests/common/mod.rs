@@ -1,0 +1,153 @@
+#![allow(dead_code)]
+
+use std::sync::{Arc, Mutex};
+
+use laravel::Application;
+use laravel::db::{self, Builder};
+use laravel::model::{create, model};
+use laravel_adjacency_list::HasRecursiveRelationships;
+
+#[model]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub parent_id: Option<i64>,
+}
+
+impl HasRecursiveRelationships for Category {
+    fn new_query() -> Builder<Self> {
+        Category::query()
+    }
+}
+
+/// A tree on custom keys and names: `parent_slug` points to `slug`.
+#[model]
+pub struct Folder {
+    pub id: i64,
+    pub slug: String,
+    pub parent_slug: Option<String>,
+}
+
+impl HasRecursiveRelationships for Folder {
+    const PARENT_KEY: &'static str = "parent_slug";
+    const LOCAL_KEY: Option<&'static str> = Some("slug");
+    const DEPTH_NAME: &'static str = "level";
+    const PATH_NAME: &'static str = "trail";
+    const PATH_SEPARATOR: &'static str = "/";
+    const EXPRESSION_NAME: &'static str = "folder_tree";
+
+    fn new_query() -> Builder<Self> {
+        Folder::query()
+    }
+}
+
+db::migrations!(pub fn migrations = "tests/migrations");
+
+/// An application on an in-memory SQLite database with the seeded trees.
+pub fn sqlite() -> Application {
+    on("sqlite", "sqlite::memory:")
+}
+
+/// An application on the database at `url`, seeded with the trees, for the tests that need a
+/// server (see `tests/servers.rs`).
+pub fn on(connection: &str, url: &str) -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("DB_CONNECTION", connection)
+        .with_env("DATABASE_URL", url)
+        .with_migrations(migrations())
+        .refresh_database()
+        .seed(seed)
+        .create()
+}
+
+/// The categories, by id:
+///
+/// ```text
+/// 1 ─┬─ 2 ── 5 ── 8          6 ── 9
+///    ├─ 3
+///    ├─ 4 ── 7
+///    └─ 10 ── 11
+/// ```
+///
+/// Ten and eleven sort before two as text, so depth-first order checks that keys sort as numbers.
+pub const CATEGORIES: [(i64, Option<i64>); 11] = [
+    (1, None),
+    (2, Some(1)),
+    (3, Some(1)),
+    (4, Some(1)),
+    (5, Some(2)),
+    (6, None),
+    (7, Some(4)),
+    (8, Some(5)),
+    (9, Some(6)),
+    (10, Some(1)),
+    (11, Some(10)),
+];
+
+/// The folders, by slug: `root/o'brien/deep` and `other`. The quote checks that key literals
+/// are escaped.
+pub const FOLDERS: [(&str, Option<&str>); 4] = [
+    ("root", None),
+    ("o'brien", Some("root")),
+    ("deep", Some("o'brien")),
+    ("other", None),
+];
+
+async fn seed() -> laravel::Result<()> {
+    for (id, parent_id) in CATEGORIES {
+        create!(Category {
+            name: format!("Category {id}"),
+            parent_id,
+        })
+        .await?;
+    }
+    for (slug, parent_slug) in FOLDERS {
+        create!(Folder {
+            slug: slug.to_owned(),
+            parent_slug: parent_slug.map(str::to_owned),
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn category(id: i64) -> Category {
+    Category::query().find(id).await.unwrap().unwrap()
+}
+
+pub async fn folder(slug: &str) -> Folder {
+    Folder::query()
+        .filter(Folder::slug.eq(slug))
+        .first()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// The ids of `query`'s categories, sorted.
+pub async fn ids(query: laravel::Result<Builder<Category>>) -> Vec<i64> {
+    let mut ids: Vec<i64> = query
+        .unwrap()
+        .get()
+        .await
+        .unwrap()
+        .iter()
+        .map(|c| c.id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// The ids of `query`'s categories, in the query's order.
+pub async fn ordered_ids(query: Builder<Category>) -> Vec<i64> {
+    query.get().await.unwrap().iter().map(|c| c.id).collect()
+}
+
+/// Record the SQL of every query from now on.
+pub fn record_queries() -> Arc<Mutex<Vec<String>>> {
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&queries);
+    db::listen(move |query| recorded.lock().unwrap().push(query.sql.clone()));
+    queries
+}
