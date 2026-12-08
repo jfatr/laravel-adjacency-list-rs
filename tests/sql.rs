@@ -15,7 +15,10 @@ async fn recursive_queries_join_a_with_recursive_table() -> laravel::Result<()> 
     leaf.ancestors()?.get().await?;
     let sql = queries.lock().unwrap().last().cloned().unwrap();
     assert!(
-        sql.starts_with("select `categories`.* from `categories` inner join (with recursive \"laravel_recursive\""),
+        sql.starts_with(
+            "select `categories`.`id`, `categories`.`name`, `categories`.`parent_id` from `categories` \
+             inner join (with recursive \"laravel_recursive\""
+        ),
         "{sql}"
     );
     // The anchor is the parent's key, written as a literal.

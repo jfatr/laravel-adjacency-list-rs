@@ -17,13 +17,13 @@ the conventions of Spatie's laravel-rust packages (`spatie-laravel-query-builder
 
 ## laravel-rust
 
-6. Depend on `laravel-rust` with a caret requirement (`version = "0.2"`), never an exact pin (`=0.2.x`):
+6. Depend on `laravel-rust` with a caret requirement (`version = "0.3"`), never an exact pin (`=0.3.x`):
    an exact pin cannot be combined with applications on a newer patch.
 7. Use the framework's public facade (`laravel::…`), never `laravel-rust-database` directly and never a
    `#[doc(hidden)]` item (`__name`). Today the crate needs none: the model's query comes from the
    implementor's `new_query`, and column values from the public `Model::META.columns`.
 8. Reuse what the framework owns: relationships return the model's own `Builder<M>`, so filters, eager
-   loads, counts and pagination are the framework's. Literals are escaped by `AnyConnection::escape`.
+   loads, counts and pagination are the framework's. Literals are escaped by `Connection::escape`.
    Never rebuild a paginator, an escaper or a model reader by hand.
 9. The `WITH RECURSIVE` SQL lives in `src/cte.rs` and only there. It knows nothing about trees and only
    uses the public `laravel::db` facade, so it can become its own crate (a port of

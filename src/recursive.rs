@@ -111,7 +111,7 @@ enum Direction {
 /// Every relationship queries the model's configured connection (`#[model(connection = ..)]`,
 /// else the default), also for a model read from another connection with `.connection(..)`,
 /// unlike the framework's own writes of that model and unlike PHP, whose relations follow the
-/// parent's connection: laravel-rust 0.2 has no public way to read a model's or a builder's
+/// parent's connection: laravel-rust 0.3 has no public way to read a model's or a builder's
 /// connection.
 pub trait HasRecursiveRelationships: Model {
     /// A new query of the model, `Self::query()`. `#[model]` generates `query` as an inherent

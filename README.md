@@ -11,12 +11,12 @@ ordering or pagination before running them, and read each row's depth and path.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.2", features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = "0.3", features = ["database-sqlite"] }
 laravel-adjacency-list = { git = "https://github.com/jfatr/laravel-adjacency-list-rs" }
 ```
 
-Requires Rust 1.99 and laravel-rust 0.2. The dependency on laravel-rust is a caret requirement,
-so it combines with any 0.2.x application. The crate's `database-sqlite` (default),
+Requires Rust 1.99 and laravel-rust 0.3. The dependency on laravel-rust is a caret requirement,
+so it combines with any 0.3.x application. The crate's `database-sqlite` (default),
 `database-postgres` and `database-mysql` features only matter when it is built on its own; an
 application already picks its driver on its own `laravel` dependency.
 
@@ -156,7 +156,7 @@ qualified by `EXPRESSION_NAME`, for your own `filter` and `order_by` (PHP's `whe
 derived table that holds the recursive expression (SQLite shown):
 
 ```sql
-select `categories`.* from `categories` inner join (
+select `categories`.`id`, `categories`.`name`, `categories`.`parent_id` from `categories` inner join (
   with recursive "laravel_recursive" ("laravel_key", "laravel_local", "laravel_parent", "depth", "path", "laravel_order") as (
     select "categories"."id", "categories"."id", "categories"."parent_id", 1,
            cast("categories"."id" as text), cast((case when "categories"."id" < 0
@@ -172,9 +172,9 @@ select `categories`.* from `categories` inner join (
 ) as "laravel_cte" on `laravel_cte`.`laravel_key` = `categories`.`id`
 ```
 
-- The join keeps the model's own columns (`categories.*`), so models, eager loads, `count`,
-  `exists` and `paginate` behave as on any query of the model, and the derived table's `depth`
-  and `path` stay available to `filter` and `order_by`.
+- The join keeps the model's own columns (`categories.id`, `categories.name`, ...), so models,
+  eager loads, `count`, `exists` and `paginate` behave as on any query of the model, and the
+  derived table's `depth` and `path` stay available to `filter` and `order_by`.
 - The path is text on every driver (`cast(.. as text)` and `||` on SQLite and PostgreSQL,
   `cast(.. as char(65535))` and `concat()` on MySQL). `depth_first` orders by a second path whose
   integer keys are digits only: a sign digit, then the value zero-padded to 20 digits (a negative as
@@ -186,9 +186,9 @@ select `categories`.* from `categories` inner join (
   `withMaxDepth` operator, `< max` for a positive limit and `> max` for zero or a negative one. The
   limits are escaped literals like the keys.
 
-### The CTE module, and what laravel-rust 0.2 is missing
+### The CTE module, and what laravel-rust 0.3 is missing
 
-laravel-rust 0.2's query builder has no `WITH` clause, and `Source` has no kind for a common table
+laravel-rust 0.3's query builder has no `WITH` clause, and `Source` has no kind for a common table
 expression. The only public way to put SQL it doesn't model into a query is `db::raw!`, and for SQL
 built at run time (`db::raw!(AssertSqlSafe(sql))`) it copies the text **without bindings**: the
 types that would carry bound values into a run-time `Raw` (`Raw::__template`, `__sql`, `__value`)
@@ -197,7 +197,7 @@ text, with:
 
 - identifiers quoted for the driver by the crate (the framework's `push_quoted` is private);
 - values (the anchor's key, the path separator, the depths and their limits) written as literals
-  escaped by the public `AnyConnection::escape`, which writes MySQL text as a UTF-8 hex literal and
+  escaped by the public `Connection::escape`, which writes MySQL text as a UTF-8 hex literal and
   PostgreSQL text as `E'...'`, independent of the server's escaping settings. Integers, text, UUIDs and ULIDs have a
   literal form; any other key type fails with `Error::UnsupportedKey`.
 
@@ -243,7 +243,7 @@ instance's connection (`__connection` is hidden) or a builder's (`Builder::conne
 - **Graphs** (`HasGraphRelationships`): many-to-many parents through a pivot table, with graph
   ancestors/descendants, pivot columns and cycle-aware paths.
 - **Eager loading and relation queries** of the recursive relationships: `with('descendants')`,
-  `load`, `has('descendants')`, `whereHas`, `withCount`, `withSum`. laravel-rust 0.2 has no public
+  `load`, `has('descendants')`, `whereHas`, `withCount`, `withSum`. laravel-rust 0.3 has no public
   way to add a relation kind. Load them per model, or nest one `tree()` with `to_tree`.
 - **Custom paths** (`getCustomPaths()`), `reverse` paths, and **cycle detection**
   (`enableCycleDetection`, `includeCycleStart`).
