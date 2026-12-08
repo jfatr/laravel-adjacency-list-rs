@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use laravel::db::{AnyRow, FromRow, Value};
+use laravel::db::{FromRow, Row, Value};
 use serde::Serialize;
 
 use crate::recursive::{HasRecursiveRelationships, is_null};
@@ -26,7 +26,7 @@ pub struct Node<M> {
 }
 
 impl<M: FromRow> FromRow for Node<M> {
-    fn from_row(row: &AnyRow) -> laravel::Result<Self> {
+    fn from_row(row: &Row) -> laravel::Result<Self> {
         Ok(Self {
             model: M::from_row(row)?,
             depth: row.try_get(DEPTH)?,

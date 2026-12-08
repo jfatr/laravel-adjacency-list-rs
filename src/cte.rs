@@ -2,30 +2,29 @@
 //! join, the part of [`staudenmeir/laravel-cte`](https://github.com/staudenmeir/laravel-cte) that
 //! the adjacency list needs.
 //!
-//! laravel-rust 0.2's query builder has no `WITH` clause, and the only public way to put SQL it
+//! laravel-rust 0.3's query builder has no `WITH` clause, and the only public way to put SQL it
 //! doesn't model into a query is [`db::raw!`](laravel::db::raw). A run-time SQL string reaches
 //! `db::raw!` through `AssertSqlSafe`, which copies it verbatim, **without bindings**. So this
 //! module writes the whole statement as text and the values in it as literals, escaped by the
-//! connection's own [`AnyConnection::escape`]. Identifiers are quoted for the driver here,
+//! connection's own [`Connection::escape`]. Identifiers are quoted for the driver here,
 //! because the framework's identifier quoting is private.
 //!
 //! The module only depends on the public `laravel::db` facade and knows nothing about trees, so
 //! it can move to its own crate.
 
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{self, AnyConnection, Driver, Literal, Raw, Value};
+use laravel::db::{self, AssertSqlSafe, Connection, Driver, Literal, Raw, Value};
 
 /// Writes SQL fragments for one connection's dialect: quoted identifiers, escaped literals, and
 /// the few expressions that differ between SQLite, PostgreSQL and MySQL/MariaDB.
 #[derive(Clone, Debug)]
 pub struct Grammar {
-    connection: AnyConnection,
+    connection: Connection,
 }
 
 impl Grammar {
     /// The grammar of `connection`.
     #[must_use]
-    pub const fn new(connection: AnyConnection) -> Self {
+    pub const fn new(connection: Connection) -> Self {
         Self { connection }
     }
 
