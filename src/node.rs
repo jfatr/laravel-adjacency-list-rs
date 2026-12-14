@@ -55,62 +55,75 @@ pub struct TreeNode<M> {
 /// Fails with [`Error::UnknownColumn`](crate::Error::UnknownColumn) when a key isn't a column of
 /// the model.
 pub fn to_tree<M: HasRecursiveRelationships>(models: Vec<M>) -> laravel::Result<Vec<TreeNode<M>>> {
-    let mut locals = Vec::with_capacity(models.len());
+    let mut index = HashMap::with_capacity(models.len());
     let mut parents = Vec::with_capacity(models.len());
-    for model in &models {
-        locals.push(key(&model.local_key_value()?));
+    for (position, model) in models.iter().enumerate() {
+        if let Some(local) = key(&model.local_key_value()?) {
+            index.insert(local, position);
+        }
         parents.push(key(&model.parent_key_value()?));
     }
-    let index: HashMap<&str, usize> = locals
-        .iter()
-        .enumerate()
-        .filter_map(|(position, key)| Some((key.as_deref()?, position)))
-        .collect();
 
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); models.len()];
     let mut roots = Vec::new();
-    for (position, parent) in parents.iter().enumerate() {
-        match parent.as_deref().and_then(|parent| index.get(parent)) {
+    for (position, parent) in parents.into_iter().enumerate() {
+        match parent.as_ref().and_then(|parent| index.get(parent)) {
             Some(&owner) if owner != position => children[owner].push(position),
             _ => roots.push(position),
         }
     }
 
+    drop(index);
+
+    // Walk in post-order on the heap so a long chain does not exhaust the
+    // call stack. Completed siblings occupy the tail in their original order.
     let mut slots: Vec<Option<M>> = models.into_iter().map(Some).collect();
-    Ok(roots
-        .into_iter()
-        .map(|root| nest(root, &children, &mut slots))
-        .collect())
+    let mut completed = Vec::with_capacity(roots.len());
+    let mut pending = Vec::new();
+    for root in roots {
+        pending.push((root, false));
+        while let Some((position, visited)) = pending.pop() {
+            let descendants = &children[position];
+            if !visited && !descendants.is_empty() {
+                pending.push((position, true));
+                pending.extend(descendants.iter().rev().map(|&child| (child, false)));
+                continue;
+            }
+            let model = slots[position]
+                .take()
+                .unwrap_or_else(|| unreachable!("each model is nested once: a tree has no cycles"));
+            let nested = completed.split_off(completed.len() - descendants.len());
+            completed.push(TreeNode {
+                model,
+                children: nested,
+            });
+        }
+    }
+    Ok(completed)
+}
+
+#[derive(Eq, Hash, PartialEq)]
+enum Key {
+    Integer(i128),
+    Text(String),
+    Other(String),
 }
 
 /// A key as `to_tree` compares it, `None` for NULL: integers by value whatever their width (an
 /// `i32` key matches an `i64` parent key, as in SQL), text, UUIDs and ULIDs by their text, and
 /// any other value by its debug form.
-fn key(value: &Value<'_>) -> Option<String> {
+fn key(value: &Value<'_>) -> Option<Key> {
     if is_null(value) {
         return None;
     }
     Some(match value {
-        Value::SmallInteger(Some(value)) => format!("int:{value}"),
-        Value::Integer(Some(value)) => format!("int:{value}"),
-        Value::BigInteger(Some(value)) => format!("int:{value}"),
-        Value::UnsignedInteger(Some(value)) => format!("int:{value}"),
-        Value::Text(Some(value)) => format!("text:{value}"),
-        Value::Uuid(Some(value)) => format!("text:{value}"),
-        Value::Ulid(Some(value)) => format!("text:{value}"),
-        other => format!("{other:?}"),
+        Value::SmallInteger(Some(value)) => Key::Integer((*value).into()),
+        Value::Integer(Some(value)) => Key::Integer((*value).into()),
+        Value::BigInteger(Some(value)) => Key::Integer((*value).into()),
+        Value::UnsignedInteger(Some(value)) => Key::Integer((*value).into()),
+        Value::Text(Some(value)) => Key::Text(value.to_string()),
+        Value::Uuid(Some(value)) => Key::Text(value.to_string()),
+        Value::Ulid(Some(value)) => Key::Text(value.to_string()),
+        other => Key::Other(format!("{other:?}")),
     })
-}
-
-fn nest<M>(position: usize, children: &[Vec<usize>], slots: &mut [Option<M>]) -> TreeNode<M> {
-    let model = slots[position]
-        .take()
-        .unwrap_or_else(|| unreachable!("each model is nested once: a tree has no cycles"));
-    TreeNode {
-        model,
-        children: children[position]
-            .iter()
-            .map(|&child| nest(child, children, slots))
-            .collect(),
-    }
 }
