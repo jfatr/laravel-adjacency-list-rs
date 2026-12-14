@@ -252,3 +252,27 @@ async fn to_tree_matches_keys_of_different_integer_widths() -> laravel::Result<(
     assert_eq!(tree[0].children.len(), 1);
     Ok(())
 }
+
+#[laravel::test(app = app)]
+async fn deep_child_first_chain_nests_without_recursive_calls() -> laravel::Result<()> {
+    let template = category(1).await;
+    let models = (1..=10_000)
+        .rev()
+        .map(|id| {
+            let mut model = template.clone();
+            model.id = id;
+            model.parent_id = (id > 1).then_some(id - 1);
+            model
+        })
+        .collect();
+    let mut level = to_tree(models)?;
+    // Consume iteratively too. Dropping a nested Vec normally recurses.
+    for expected in 1..=10_000 {
+        assert_eq!(level.len(), 1);
+        let node = level.pop().unwrap();
+        assert_eq!(node.model.id, expected);
+        level = node.children;
+    }
+    assert!(level.is_empty());
+    Ok(())
+}
