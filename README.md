@@ -231,7 +231,7 @@ instance's connection (`__connection` is hidden) or a builder's (`Builder::conne
 | `whereDepth($op, $value)` | `.filter(M::depth_column().le(value))` | Any comparison of the depth column. |
 | `depth`, `path` attributes on the models | `get_nodes()` → `Node { model, depth, path }` | Models hold their own columns only. `get_nodes` reads no eager loads. |
 | `withMaxDepth($max, fn () => ..)` | `with_max_depth(max, \|\| ..)` | Applies to the queries built inside the closure, `tree_of(..)` included although it is awaited later. Zero limits ancestors to the parent, as in PHP. |
-| `Collection::toTree()` | `to_tree(models)` → `Vec<TreeNode<M>>` | `TreeNode` serializes with `children`. |
+| `Collection::toTree()` | `to_tree(models)` → `Vec<TreeNode<M>>` | `TreeNode` serializes with `children`. `to_tree` builds without recursion. Serializing fails beyond 512 levels, like `json_encode`'s default depth; dropping or cloning recurses once per level. |
 | `depthFirst` on integer keys | orders numerically on every driver, negative keys included (sign digit and padded path) | PHP: numeric on PostgreSQL and MySQL, text order on SQLite. Text keys order as text in both. |
 | Path on PostgreSQL | text joined by the separator | PHP builds an array and joins it after the query. |
 | Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-02-is-missing). |

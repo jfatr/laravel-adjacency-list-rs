@@ -299,3 +299,68 @@ async fn wide_tree_keeps_no_room_for_its_children_in_the_roots() -> laravel::Res
     );
     Ok(())
 }
+
+/// A chain of `depth` models under model 1, parent first.
+async fn chain(depth: i64) -> Vec<Category> {
+    let template = category(1).await;
+    (1..=depth)
+        .map(|id| {
+            let mut model = template.clone();
+            model.id = id;
+            model.parent_id = (id > 1).then_some(id - 1);
+            model
+        })
+        .collect()
+}
+
+/// Serializes `tree` to JSON on a thread with a 2 MiB stack, as a Tokio worker has.
+fn to_json_on_small_stack(
+    tree: &[laravel_adjacency_list::TreeNode<Category>],
+) -> Result<serde_json::Value, String> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn_scoped(scope, || {
+                serde_json::to_value(tree).map_err(|error| error.to_string())
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    })
+}
+
+/// Drops a chain one level at a time: dropping a nested `Vec` recurses once per level.
+fn drop_chain(mut level: Vec<laravel_adjacency_list::TreeNode<Category>>) {
+    while let Some(node) = level.pop() {
+        level = node.children;
+    }
+}
+
+#[laravel::test(app = app)]
+async fn a_tree_of_512_levels_serializes() -> laravel::Result<()> {
+    let tree = to_tree(chain(512).await)?;
+    let json = to_json_on_small_stack(&tree).unwrap();
+    let mut level = &json[0];
+    for expected in 1..512 {
+        assert_eq!(level["id"], expected);
+        level = &level["children"][0];
+    }
+    assert_eq!(level["id"], 512);
+    assert_eq!(level["children"], serde_json::json!([]));
+    Ok(())
+}
+
+#[laravel::test(app = app)]
+async fn a_deeper_tree_fails_to_serialize_instead_of_overflowing() -> laravel::Result<()> {
+    let deep = to_tree(chain(10_000).await)?;
+    let error = to_json_on_small_stack(&deep).unwrap_err();
+    assert!(error.contains("deeper than 512 levels"), "{error}");
+    drop_chain(deep);
+
+    // The depth is restored after the error: a shallow tree on the same thread still serializes.
+    let deep = to_tree(chain(513).await)?;
+    let small = to_tree(chain(2).await)?;
+    assert!(serde_json::to_value(&deep).is_err());
+    assert!(serde_json::to_value(&small).is_ok());
+    Ok(())
+}

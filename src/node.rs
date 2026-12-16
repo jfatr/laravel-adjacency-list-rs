@@ -1,9 +1,10 @@
 //! Models with their depth and path, and nested trees.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use laravel::db::{FromRow, Row, Value};
-use serde::Serialize;
+use serde::{Serialize, Serializer, ser::Error as _};
 
 use crate::recursive::{HasRecursiveRelationships, is_null};
 
@@ -37,18 +38,65 @@ impl<M: FromRow> FromRow for Node<M> {
 
 /// A model with its children, as PHP's `Collection::toTree()` nests them. It serializes as the
 /// model's fields plus a `children` array.
+///
+/// Serializing stops at 512 levels with a serializer error, as PHP's `json_encode` stops at its
+/// default depth of 512 instead of exhausting the stack.
+///
+/// Dropping, cloning, comparing and formatting a `TreeNode` go down one call per level, so a tree
+/// tens of thousands of levels deep can exhaust a thread's stack in any of them. [`to_tree`]
+/// itself builds the tree without recursion. To free a tree that deep, take its levels apart
+/// first, for example with [`std::mem::take`] on `children`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TreeNode<M> {
     /// The model.
     #[serde(flatten)]
     pub model: M,
     /// The children found in the same list, in the list's order.
+    #[serde(serialize_with = "serialize_children")]
     pub children: Vec<TreeNode<M>>,
+}
+
+/// The most levels of [`TreeNode`] that serialize, as PHP's `json_encode` default depth.
+const MAX_SERIALIZE_DEPTH: usize = 512;
+
+thread_local! {
+    /// The levels of [`TreeNode`] the current thread is serializing.
+    static SERIALIZE_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Restores the serializing depth when a level is done, also on an error or a panic.
+struct DepthGuard;
+
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        SERIALIZE_DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
+}
+
+fn serialize_children<M: Serialize, S: Serializer>(
+    children: &[TreeNode<M>],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let level = SERIALIZE_DEPTH.with(|depth| {
+        let level = depth.get() + 1;
+        depth.set(level);
+        level
+    });
+    let _guard = DepthGuard;
+    if level > MAX_SERIALIZE_DEPTH {
+        return Err(S::Error::custom(format!(
+            "a tree deeper than {MAX_SERIALIZE_DEPTH} levels can't be serialized"
+        )));
+    }
+    children.serialize(serializer)
 }
 
 /// Nest `models` into trees: each model goes under the model of the list whose local key is its
 /// parent key. The models whose parent isn't in the list are the roots. Order is kept, so a
 /// [`depth_first`](crate::RecursiveScopes::depth_first) or ordered list nests in that order.
+///
+/// Building the tree uses no recursion, whatever its depth. Serializing it stops at 512 levels,
+/// and dropping, cloning, comparing or formatting it recurses once per level: see [`TreeNode`].
 ///
 /// # Errors
 ///
@@ -76,7 +124,8 @@ pub fn to_tree<M: HasRecursiveRelationships>(models: Vec<M>) -> laravel::Result<
     drop(index);
 
     // Walk in post-order on the heap so a long chain does not exhaust the
-    // call stack. Finished siblings occupy the tail of a scratch stack in their
+    // call stack while building (the derives of `TreeNode` still recurse
+    // when the caller drops or clones the result). Finished siblings occupy the tail of a scratch stack in their
     // original order; the returned roots get a vector of their own exact size.
     let mut slots: Vec<Option<M>> = models.into_iter().map(Some).collect();
     let mut trees = Vec::with_capacity(roots.len());
