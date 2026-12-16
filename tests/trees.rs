@@ -276,3 +276,26 @@ async fn deep_child_first_chain_nests_without_recursive_calls() -> laravel::Resu
     assert!(level.is_empty());
     Ok(())
 }
+
+#[laravel::test(app = app)]
+async fn wide_tree_keeps_no_room_for_its_children_in_the_roots() -> laravel::Result<()> {
+    let template = category(1).await;
+    let models: Vec<_> = (1..=10_001)
+        .map(|id| {
+            let mut model = template.clone();
+            model.id = id;
+            model.parent_id = (id > 1).then_some(1);
+            model
+        })
+        .collect();
+    let tree = to_tree(models)?;
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].children.len(), 10_000);
+    assert_eq!(tree[0].children.capacity(), 10_000);
+    assert!(
+        tree.capacity() < 10_000,
+        "the roots reserve room for {} nodes",
+        tree.capacity()
+    );
+    Ok(())
+}

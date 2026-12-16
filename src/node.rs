@@ -76,9 +76,11 @@ pub fn to_tree<M: HasRecursiveRelationships>(models: Vec<M>) -> laravel::Result<
     drop(index);
 
     // Walk in post-order on the heap so a long chain does not exhaust the
-    // call stack. Completed siblings occupy the tail in their original order.
+    // call stack. Finished siblings occupy the tail of a scratch stack in their
+    // original order; the returned roots get a vector of their own exact size.
     let mut slots: Vec<Option<M>> = models.into_iter().map(Some).collect();
-    let mut completed = Vec::with_capacity(roots.len());
+    let mut trees = Vec::with_capacity(roots.len());
+    let mut finished: Vec<TreeNode<M>> = Vec::new();
     let mut pending = Vec::new();
     for root in roots {
         pending.push((root, false));
@@ -92,14 +94,21 @@ pub fn to_tree<M: HasRecursiveRelationships>(models: Vec<M>) -> laravel::Result<
             let model = slots[position]
                 .take()
                 .unwrap_or_else(|| unreachable!("each model is nested once: a tree has no cycles"));
-            let nested = completed.split_off(completed.len() - descendants.len());
-            completed.push(TreeNode {
+            let nested = finished
+                .drain(finished.len() - descendants.len()..)
+                .collect();
+            finished.push(TreeNode {
                 model,
                 children: nested,
             });
         }
+        trees.push(
+            finished
+                .pop()
+                .unwrap_or_else(|| unreachable!("a finished walk leaves its root")),
+        );
     }
-    Ok(completed)
+    Ok(trees)
 }
 
 #[derive(Eq, Hash, PartialEq)]
