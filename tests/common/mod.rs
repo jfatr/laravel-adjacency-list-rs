@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use laravel::Application;
 use laravel::db::{self, Builder, values};
 use laravel::model::{create, model};
+use laravel::str::Ulid;
 use laravel_adjacency_list::HasRecursiveRelationships;
 
 #[model]
@@ -38,6 +39,19 @@ impl HasRecursiveRelationships for Folder {
 
     fn new_query() -> Builder<Self> {
         Folder::query()
+    }
+}
+
+/// A tree on ULID keys, which laravel-rust stores, binds and displays in lowercase.
+#[model]
+pub struct UlidNode {
+    pub id: Ulid,
+    pub parent_id: Option<Ulid>,
+}
+
+impl HasRecursiveRelationships for UlidNode {
+    fn new_query() -> Builder<Self> {
+        UlidNode::query()
     }
 }
 

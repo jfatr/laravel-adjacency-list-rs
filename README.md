@@ -11,12 +11,13 @@ ordering or pagination before running them, and read each row's depth and path.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.3", features = ["database-sqlite"] }
-laravel-adjacency-list = { git = "https://github.com/jfatr/laravel-adjacency-list-rs" }
+laravel = { package = "laravel-rust", version = "0.4", features = ["database-sqlite"] }
+laravel-adjacency-list = "0.3"
 ```
 
-Requires Rust 1.99 and laravel-rust 0.3. The dependency on laravel-rust is a caret requirement,
-so it combines with any 0.3.x application. The crate's `database-sqlite` (default),
+Requires Rust 1.99 and laravel-rust 0.4. The dependency on laravel-rust is a caret requirement,
+so it combines with any 0.4.x application. Applications still on laravel-rust 0.3 stay on
+`laravel-adjacency-list = "0.2"`, which requires laravel-rust 0.3. The crate's `database-sqlite` (default),
 `database-postgres` and `database-mysql` features only matter when it is built on its own; an
 application already picks its driver on its own `laravel` dependency.
 
@@ -186,9 +187,9 @@ select `categories`.`id`, `categories`.`name`, `categories`.`parent_id` from `ca
   `withMaxDepth` operator, `< max` for a positive limit and `> max` for zero or a negative one. The
   limits are escaped literals like the keys.
 
-### The CTE module, and what laravel-rust 0.3 is missing
+### The CTE module, and what laravel-rust 0.4 is missing
 
-laravel-rust 0.3's query builder has no `WITH` clause, and `Source` has no kind for a common table
+laravel-rust 0.4's query builder has no `WITH` clause, and `Source` has no kind for a common table
 expression. The only public way to put SQL it doesn't model into a query is `db::raw!`, and for SQL
 built at run time (`db::raw!(AssertSqlSafe(sql))`) it copies the text **without bindings**: the
 types that would carry bound values into a run-time `Raw` (`Raw::__template`, `__sql`, `__value`)
@@ -199,7 +200,9 @@ text, with:
 - values (the anchor's key, the path separator, the depths and their limits) written as literals
   escaped by the public `Connection::escape`, which writes MySQL text as a UTF-8 hex literal and
   PostgreSQL text as `E'...'`, independent of the server's escaping settings. Integers, text, UUIDs and ULIDs have a
-  literal form; any other key type fails with `Error::UnsupportedKey`.
+  literal form; any other key type fails with `Error::UnsupportedKey`. A ULID is written in
+  lowercase, as laravel-rust 0.4 stores and binds it; keys stored in uppercase by earlier versions
+  must be lowercased as its upgrade guide says, on PostgreSQL and SQLite, or the anchor misses them.
 
 Missing framework APIs, any one of which would let this crate bind its values instead:
 
@@ -234,7 +237,7 @@ instance's connection (`__connection` is hidden) or a builder's (`Builder::conne
 | `Collection::toTree()` | `to_tree(models)` → `Vec<TreeNode<M>>` | `TreeNode` serializes with `children`. `to_tree` builds without recursion. Serializing fails beyond 512 levels, like `json_encode`'s default depth; dropping or cloning recurses once per level. |
 | `depthFirst` on integer keys | orders numerically on every driver, negative keys included (sign digit and padded path) | PHP: numeric on PostgreSQL and MySQL, text order on SQLite. Text keys order as text in both. |
 | Path on PostgreSQL | text joined by the separator | PHP builds an array and joins it after the query. |
-| Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-02-is-missing). |
+| Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-04-is-missing). |
 | Relations on the parent's connection | the model's configured connection | A model read with `.connection(..)` or a `tree_of` query on another connection still queries the configured one. |
 | SQLite, PostgreSQL, MySQL 8, MariaDB, SQL Server, SingleStore | SQLite, PostgreSQL (tested on 18) and MySQL 8 (tested on 8.4); MariaDB shares MySQL's SQL, untested | laravel-rust has no SQL Server or SingleStore driver. |
 
@@ -243,7 +246,7 @@ instance's connection (`__connection` is hidden) or a builder's (`Builder::conne
 - **Graphs** (`HasGraphRelationships`): many-to-many parents through a pivot table, with graph
   ancestors/descendants, pivot columns and cycle-aware paths.
 - **Eager loading and relation queries** of the recursive relationships: `with('descendants')`,
-  `load`, `has('descendants')`, `whereHas`, `withCount`, `withSum`. laravel-rust 0.3 has no public
+  `load`, `has('descendants')`, `whereHas`, `withCount`, `withSum`. laravel-rust 0.4 has no public
   way to add a relation kind. Load them per model, or nest one `tree()` with `to_tree`.
 - **Custom paths** (`getCustomPaths()`), `reverse` paths, and **cycle detection**
   (`enableCycleDetection`, `includeCycleStart`).
