@@ -53,7 +53,7 @@ async fn a_key_without_a_literal_form_is_refused() -> laravel::Result<()> {
 
 #[laravel::test(app = sqlite)]
 async fn ulid_anchors_are_lowercase_literals() -> laravel::Result<()> {
-    // laravel-rust 0.4 stores a `Ulid` in lowercase: the anchor's literal must match it.
+    // laravel-rust stores a `Ulid` in lowercase: the anchor's literal must match it.
     let root = create!(UlidNode { parent_id: None }).await?;
     let queries = record_queries();
     root.descendants()?.get().await?;

@@ -171,6 +171,15 @@ pub async fn ordered_ids(query: Builder<Category>) -> Vec<i64> {
     query.get().await.unwrap().iter().map(|c| c.id).collect()
 }
 
+/// Say on the terminal that the calling test checks nothing, and why: a passing test's own output is
+/// hidden.
+#[track_caller]
+pub fn skip(reason: &str) {
+    use std::io::Write as _;
+    let test = std::panic::Location::caller();
+    writeln!(std::io::stderr(), "SKIPPED {test}: {reason}").unwrap();
+}
+
 /// Record the SQL of every query from now on.
 pub fn record_queries() -> Arc<Mutex<Vec<String>>> {
     let queries = Arc::new(Mutex::new(Vec::new()));
