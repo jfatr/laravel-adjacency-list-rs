@@ -11,13 +11,13 @@ ordering or pagination before running them, and read each row's depth and path.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.4", features = ["database-sqlite"] }
-laravel-adjacency-list = "0.3"
+laravel = { package = "laravel-rust", version = "0.5", features = ["database-sqlite"] }
+laravel-adjacency-list = "0.4"
 ```
 
-Requires Rust 1.99 and laravel-rust 0.4. The dependency on laravel-rust is a caret requirement,
-so it combines with any 0.4.x application. Applications still on laravel-rust 0.3 stay on
-`laravel-adjacency-list = "0.2"`, which requires laravel-rust 0.3. The crate's `database-sqlite` (default),
+Requires Rust 1.99 and laravel-rust 0.5. The dependency on laravel-rust is a caret requirement,
+so it combines with any 0.5.x application. Applications still on laravel-rust 0.4 stay on
+`laravel-adjacency-list = "0.3"`, which requires laravel-rust 0.4. The crate's `database-sqlite` (default),
 `database-postgres` and `database-mysql` features only matter when it is built on its own; an
 application already picks its driver on its own `laravel` dependency.
 
@@ -186,10 +186,17 @@ select `categories`.`id`, `categories`.`name`, `categories`.`parent_id` from `ca
   `where depth < max` (`> max` for a negative one), as PHP's `treeOf`; `with_max_depth` uses PHP's
   `withMaxDepth` operator, `< max` for a positive limit and `> max` for zero or a negative one. The
   limits are escaped literals like the keys.
+- A text given to `similar_to` (laravel-rust's `ai` feature, tested on PostgreSQL with
+  pgvector) works on a relationship and in a `tree_of` query. The framework embeds it when the query runs; the
+  expression has no bindings, so the text keeps its place among the query's own.
+- laravel-rust repeats a query once on a new connection when its connection is lost, and that
+  includes the recursive ones. They only read, so running twice is harmless. In a transaction, and
+  when read as a cursor, they fail with the lost connection's error instead. `tree_of` runs two
+  queries, each repeated on its own.
 
-### The CTE module, and what laravel-rust 0.4 is missing
+### The CTE module, and what laravel-rust 0.5 is missing
 
-laravel-rust 0.4's query builder has no `WITH` clause, and `Source` has no kind for a common table
+laravel-rust 0.5's query builder has no `WITH` clause, and `Source` has no kind for a common table
 expression. The only public way to put SQL it doesn't model into a query is `db::raw!`, and for SQL
 built at run time (`db::raw!(AssertSqlSafe(sql))`) it copies the text **without bindings**: the
 types that would carry bound values into a run-time `Raw` (`Raw::__template`, `__sql`, `__value`)
@@ -201,7 +208,7 @@ text, with:
   escaped by the public `Connection::escape`, which writes MySQL text as a UTF-8 hex literal and
   PostgreSQL text as `E'...'`, independent of the server's escaping settings. Integers, text, UUIDs and ULIDs have a
   literal form; any other key type fails with `Error::UnsupportedKey`. A ULID is written in
-  lowercase, as laravel-rust 0.4 stores and binds it; keys stored in uppercase by earlier versions
+  lowercase, as laravel-rust stores and binds it since 0.4; keys stored in uppercase by earlier versions
   must be lowercased as its upgrade guide says, on PostgreSQL and SQLite, or the anchor misses them.
 
 Missing framework APIs, any one of which would let this crate bind its values instead:
@@ -237,7 +244,7 @@ instance's connection (`__connection` is hidden) or a builder's (`Builder::conne
 | `Collection::toTree()` | `to_tree(models)` → `Vec<TreeNode<M>>` | `TreeNode` serializes with `children`. `to_tree` builds without recursion. Serializing fails beyond 512 levels, like `json_encode`'s default depth; dropping or cloning recurses once per level. |
 | `depthFirst` on integer keys | orders numerically on every driver, negative keys included (sign digit and padded path) | PHP: numeric on PostgreSQL and MySQL, text order on SQLite. Text keys order as text in both. |
 | Path on PostgreSQL | text joined by the separator | PHP builds an array and joins it after the query. |
-| Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-04-is-missing). |
+| Bound values in the expression | escaped literals | See [the CTE module](#the-cte-module-and-what-laravel-rust-05-is-missing). |
 | Relations on the parent's connection | the model's configured connection | A model read with `.connection(..)` or a `tree_of` query on another connection still queries the configured one. |
 | SQLite, PostgreSQL, MySQL 8, MariaDB, SQL Server, SingleStore | SQLite, PostgreSQL (tested on 18) and MySQL 8 (tested on 8.4); MariaDB shares MySQL's SQL, untested | laravel-rust has no SQL Server or SingleStore driver. |
 
@@ -246,7 +253,7 @@ instance's connection (`__connection` is hidden) or a builder's (`Builder::conne
 - **Graphs** (`HasGraphRelationships`): many-to-many parents through a pivot table, with graph
   ancestors/descendants, pivot columns and cycle-aware paths.
 - **Eager loading and relation queries** of the recursive relationships: `with('descendants')`,
-  `load`, `has('descendants')`, `whereHas`, `withCount`, `withSum`. laravel-rust 0.4 has no public
+  `load`, `has('descendants')`, `whereHas`, `withCount`, `withSum`. laravel-rust 0.5 has no public
   way to add a relation kind. Load them per model, or nest one `tree()` with `to_tree`.
 - **Custom paths** (`getCustomPaths()`), `reverse` paths, and **cycle detection**
   (`enableCycleDetection`, `includeCycleStart`).
@@ -275,6 +282,8 @@ MYSQL_URL=mysql://root:root@localhost/adjacency \
     cargo test --features database-mysql -- --test-threads=1
 ```
 
-`tests/sql.rs` checks SQLite's SQL text and always runs on SQLite.
+`tests/sql.rs` checks SQLite's SQL text and always runs on SQLite. `tests/lost_connections.rs` needs
+one of the servers, and `tests/vector_searches.rs` needs PostgreSQL with the pgvector extension and a
+user that may create it; both print `SKIPPED` when the driver's feature is on without its server.
 
 See [`AGENTS.md`](AGENTS.md) for the conventions.

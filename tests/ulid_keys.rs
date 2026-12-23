@@ -1,4 +1,4 @@
-//! A tree on ULID keys. laravel-rust 0.4 stores, binds and displays a `Ulid` in lowercase, so the
+//! A tree on ULID keys. laravel-rust stores, binds and displays a `Ulid` in lowercase, so the
 //! literal in the recursive expression must be lowercase too, or the anchor misses its own rows.
 
 #![allow(missing_docs)]

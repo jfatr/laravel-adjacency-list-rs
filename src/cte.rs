@@ -2,7 +2,7 @@
 //! join, the part of [`staudenmeir/laravel-cte`](https://github.com/staudenmeir/laravel-cte) that
 //! the adjacency list needs.
 //!
-//! laravel-rust 0.3's query builder has no `WITH` clause, and the only public way to put SQL it
+//! laravel-rust 0.5's query builder has no `WITH` clause, and the only public way to put SQL it
 //! doesn't model into a query is [`db::raw!`](laravel::db::raw). A run-time SQL string reaches
 //! `db::raw!` through `AssertSqlSafe`, which copies it verbatim, **without bindings**. So this
 //! module writes the whole statement as text and the values in it as literals, escaped by the

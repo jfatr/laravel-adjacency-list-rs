@@ -17,7 +17,7 @@ the conventions of Spatie's laravel-rust packages (`spatie-laravel-query-builder
 
 ## laravel-rust
 
-6. Depend on `laravel-rust` with a caret requirement (`version = "0.4"`), never an exact pin (`=0.4.x`):
+6. Depend on `laravel-rust` with a caret requirement (`version = "0.5"`), never an exact pin (`=0.5.x`):
    an exact pin cannot be combined with applications on a newer patch.
 7. Use the framework's public facade (`laravel::…`), never `laravel-rust-database` directly and never a
    `#[doc(hidden)]` item (`__name`). Today the crate needs none: the model's query comes from the
@@ -46,7 +46,8 @@ the conventions of Spatie's laravel-rust packages (`spatie-laravel-query-builder
 13. A bug fix comes with a regression test. Integration tests run a real laravel-rust application on
     in-memory SQLite (`tests/common`) against a fixed tree. The same tests run on PostgreSQL or MySQL
     when `POSTGRES_URL` or `MYSQL_URL` is set (`common::app`); only `tests/sql.rs`, which checks
-    SQLite's SQL text, is SQLite-only.
+    SQLite's SQL text, is SQLite-only. `tests/lost_connections.rs` needs either server, and
+    `tests/vector_searches.rs` PostgreSQL with pgvector: run both servers before a release.
 14. A change to the public API or to the SQL updates the README example and the comparison table
     with the PHP package, including the list of what is not ported.
 15. `Cargo.lock` stays committed, including for this library, so CI and advisory checks are reproducible.
