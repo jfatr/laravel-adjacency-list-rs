@@ -11,12 +11,14 @@ ordering or pagination before running them, and read each row's depth and path.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.5", features = ["database-sqlite"] }
-laravel-adjacency-list = "0.4"
+laravel = { package = "laravel-rust", version = "0.7", features = ["database-sqlite"] }
+laravel-adjacency-list = "0.5"
 ```
 
-Requires Rust 1.99 and laravel-rust 0.5. The dependency on laravel-rust is a caret requirement,
-so it combines with any 0.5.x application. Applications still on laravel-rust 0.4 stay on
+For Laravel Rust 0.5 applications, keep `laravel-adjacency-list` on the 0.4.x series.
+
+Requires Rust 1.99 and laravel-rust 0.7. The dependency on laravel-rust is a caret requirement,
+so it combines with any 0.7.x application. Applications still on laravel-rust 0.4 stay on
 `laravel-adjacency-list = "0.3"`, which requires laravel-rust 0.4. The crate's `database-sqlite` (default),
 `database-postgres` and `database-mysql` features only matter when it is built on its own; an
 application already picks its driver on its own `laravel` dependency.
